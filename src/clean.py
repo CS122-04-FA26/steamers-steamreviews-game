@@ -8,53 +8,6 @@ RAW_DATA = Path(__file__).resolve().parent.parent / 'data' / 'raw' / 'steam_revi
 DATA = Path(__file__).resolve().parent.parent / 'data' / 'clean'
 DATA.mkdir(parents=True, exist_ok=True)
 
-# Tunable thresholds for the conservative non-English filter.
-MIN_DETECT_LEN = 25      # reviews shorter than this skip detection and are always kept
-MIN_CONFIDENCE = 0.90    # drop only when the detector is at least this confident
-
-# Second-opinion language detector. Restricted to English plus a set of common
-# languages to bound detection speed and memory. Detection only runs on the
-# already-sampled rows, so this stays feasible.
-_detector = LanguageDetectorBuilder.from_languages(
-    Language.ENGLISH,
-    Language.RUSSIAN,
-    Language.GERMAN,
-    Language.FRENCH,
-    Language.SPANISH,
-    Language.ITALIAN,
-    Language.PORTUGUESE,
-    Language.POLISH,
-    Language.DUTCH,
-    Language.TURKISH,
-    Language.CHINESE,
-    Language.JAPANESE,
-    Language.KOREAN,
-).build()
-
-
-def is_non_english(text):
-    """Conservative keep/drop decision for a single review.
-
-    Returns (drop, detected_lang, confidence). Short reviews bypass detection and
-    are always kept (protects slang/typos). Otherwise the review is dropped only
-    when the top detected language is not English AND confidence >= MIN_CONFIDENCE.
-    """
-    review = ' '.join(str(text).split())
-    if len(review) < MIN_DETECT_LEN:
-        return False, None, None
-
-    values = _detector.compute_language_confidence_values(review)
-    if not values:
-        return False, None, None
-
-    top = values[0]
-    detected_lang = top.language.name
-    confidence = top.value
-
-    drop = top.language != Language.ENGLISH and confidence >= MIN_CONFIDENCE
-    return drop, detected_lang, confidence
-
-
 con = duckdb.connect()
 
 eng_extr = con.execute(f"""
@@ -93,6 +46,50 @@ sample = con.execute("""
 """).fetch_df()
 con.close()
 
+sample = sample.dropna(subset='review')
+
+# Tunable thresholds for the conservative non-English filter.
+MIN_DETECT_LEN = 25      # reviews shorter than this skip detection and are always kept
+MIN_CONFIDENCE = 0.90    # drop only when the detector is at least this confident
+
+_detector = LanguageDetectorBuilder.from_languages(
+    Language.ENGLISH,
+    Language.RUSSIAN,
+    Language.GERMAN,
+    Language.FRENCH,
+    Language.SPANISH,
+    Language.ITALIAN,
+    Language.PORTUGUESE,
+    Language.POLISH,
+    Language.DUTCH,
+    Language.TURKISH,
+    Language.CHINESE,
+    Language.JAPANESE,
+    Language.KOREAN,
+).build()
+
+def is_non_english(text):
+    """Conservative keep/drop decision for a single review.
+
+    Returns (drop, detected_lang, confidence). Short reviews bypass detection and
+    are always kept (protects slang/typos). Otherwise the review is dropped only
+    when the top detected language is not English AND confidence >= MIN_CONFIDENCE.
+    """
+    review = ' '.join(str(text).split())
+    if len(review) < MIN_DETECT_LEN:
+        return False, None, None
+
+    values = _detector.compute_language_confidence_values(review)
+    if not values:
+        return False, None, None
+
+    top = values[0]
+    detected_lang = top.language.name
+    confidence = top.value
+
+    drop = top.language != Language.ENGLISH and confidence >= MIN_CONFIDENCE
+    return drop, detected_lang, confidence
+
 # Single pass: whitespace-normalize -> length gate -> (only if long) detect ->
 # threshold -> route each review to kept vs dropped.
 tqdm.pandas(desc='detecting language')
@@ -114,7 +111,3 @@ n_dropped = len(dropped)
 n_kept = len(kept)
 drop_rate = (n_dropped / total * 100) if total else 0.0
 print(f"kept={n_kept} dropped={n_dropped} ({drop_rate:.1f}%)")
-
-print("\nExample dropped reviews:")
-for _, row in dropped.head(5).iterrows():
-    print(f"  [{row['_detected_lang']} {row['_detect_confidence']:.2f}] {row['review'][:100]}")
