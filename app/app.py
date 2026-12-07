@@ -135,9 +135,3 @@ if ASPECT_PATH.exists():
 else:
     st.warning('Aspect analysis results not found.')
 
-
-st.caption(
-    'Percent positive is the average model-predicted probability that a review '
-    'recommends the game, from its text. Pros/cons are terms most associated '
-    'with positive vs. negative reviews for this game.'
-)
