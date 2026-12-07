@@ -29,6 +29,13 @@ tfidf = TfidfVectorizer(
         min_df=1,
         )
 
+#evaluate VADER on the same test set
+vader_scores = df.loc[X_test.index, 'vader_score']
+vader_pred = vader_scores >= 0.05
+
+print("VADER:")
+print(classification_report(y_test, vader_pred))
+
 #initialize logistic regression
 lr = LogisticRegression(max_iter=1000, random_state=42)
 
@@ -43,9 +50,24 @@ y_pred = pipe.predict(X_test)
 print("Logistic Regression:")
 print(classification_report(y_test, y_pred))
 
-#evaluate VADER on the same test set
-vader_scores = df.loc[X_test.index, 'vader_score']
-vader_pred = vader_scores >= 0.05
 
-print("VADER:")
-print(classification_report(y_test, vader_pred))
+#initialize balanced logistic regression
+balanced_lr = LogisticRegression(
+    max_iter=1000,
+    random_state=42,
+    class_weight='balanced'
+)
+
+balanced_pipe = Pipeline([
+    ('tfidf', tfidf),
+    ('classifier', balanced_lr)
+])
+
+#train balanced logistic regression
+balanced_pipe.fit(X_train, y_train)
+
+#evaluate balanced logistic regression
+balanced_pred = balanced_pipe.predict(X_test)
+
+print("Balanced Logistic Regression:")
+print(classification_report(y_test, balanced_pred))
