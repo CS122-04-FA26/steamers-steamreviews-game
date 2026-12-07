@@ -222,6 +222,9 @@ __marimo__/
 data/clean/*.csv
 data/raw/*.csv
 
+# models
+models/*.joblib
+
 .DS_Store
 
 
