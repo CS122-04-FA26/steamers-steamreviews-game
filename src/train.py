@@ -37,9 +37,16 @@ df.loc[X_test.index, ['review_id']].to_csv(DATA_PATH / 'test_review_ids.csv', in
 #print a classification report and confusion matrix for one model
 def report(name, y_true, y_pred):
     print(f"\n===== {name} =====")
-    print(classification_report(y_true, y_pred, target_names=['not recommended', 'recommended'], digits=3))
+    print(classification_report(y_true, y_pred, target_names=['not recommended', 'recommended'], digits=3, zero_division=0))
     print("Confusion matrix (rows = actual, cols = predicted) [not rec, rec]:")
     print(confusion_matrix(y_true, y_pred, labels=[False, True]))
+
+#majority class baseline
+dummy = DummyClassifier(strategy='most_frequent')
+dummy.fit(X_train, y_train)
+dummy_pred = dummy.predict(X_test)
+
+report("Majority Class Baseline", y_test, dummy_pred)
 
 
 #evaluate VADER on the same test set
