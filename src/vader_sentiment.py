@@ -9,9 +9,8 @@ df = pd.read_csv(data)
 df = df.dropna(subset=['review'])
 
 #activate progress bar
-tqdm.pandas()
 
 analyser = SentimentIntensityAnalyzer()
-df['vader_score'] = df['review'].progress_apply(lambda x: analyser.polarity_scores(x)['compound'])
+df['vader_score'] = [analyser.polarity_scores(x)['compound'] for x in tqdm(df['review'])]
 
 df.to_csv(DATA / 'sample_with_vade.csv', index=False)

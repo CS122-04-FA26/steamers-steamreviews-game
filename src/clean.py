@@ -92,8 +92,11 @@ def is_non_english(text):
 
 # Single pass: whitespace-normalize -> length gate -> (only if long) detect ->
 # threshold -> route each review to kept vs dropped.
-tqdm.pandas(desc='detecting language')
-decisions = sample['review'].progress_apply(is_non_english)
+
+decisions = pd.Series(
+    [is_non_english(t) for t in tqdm(sample['review'], desc='detecting language')],
+    index=sample.index,
+)
 drop_mask = decisions.apply(lambda d: d[0])
 sample['_detected_lang'] = decisions.apply(lambda d: d[1])
 sample['_detect_confidence'] = decisions.apply(lambda d: d[2])
