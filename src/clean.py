@@ -66,6 +66,7 @@ _detector = LanguageDetectorBuilder.from_languages(
     Language.CHINESE,
     Language.JAPANESE,
     Language.KOREAN,
+    Language.THAI
 ).build()
 
 def is_non_english(text):
