@@ -3,3 +3,4 @@ pandas
 tqdm
 lingua-language-detector
 vaderSentiment
+streamlit
