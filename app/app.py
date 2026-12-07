@@ -113,14 +113,14 @@ st.divider()
 pros_col, cons_col = st.columns(2)
 
 with pros_col:
-    st.markdown('### 👍 Highlights')
+    st.markdown('### Highlights')
     if entry['pros'].any():
         for val in entry['pros'].values[0].split(', '):
             st.markdown(f'- {val}')
     else:
         st.caption('No distinctive positive terms found.')
 with cons_col:
-    st.markdown('### 👎 Low-rated aspects')
+    st.markdown('### Low-rated aspects')
     if entry['cons'].any():
         for val in entry['cons'].values[0].split(','):
             st.markdown(f'- {val}')
