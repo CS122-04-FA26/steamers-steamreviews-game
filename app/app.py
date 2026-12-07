@@ -39,6 +39,17 @@ entry = summary[summary['game'] == game]
 pct = entry['pct_positive'].values[0]
 n_reviews = entry['reviews'].values[0]
 
+# Load aspect data for the selected game
+game_aspects = pd.DataFrame()
+
+if ASPECT_PATH.exists():
+    aspects = pd.read_csv(ASPECT_PATH)
+
+    game_aspects = aspects[
+        (aspects['game'] == game) &
+        (aspects['mentions'] >= 30)
+    ].copy()
+
 st.subheader(game)
 
 top = st.columns([1, 2])
@@ -51,29 +62,65 @@ with top[1]:
 
 st.divider()
 
-# Display generated review summary
-st.subheader('What players are saying')
+# Generate a statistical review summary
+st.subheader('Review Insights')
 
-summary_text = entry['summary'].values[0]
+if not game_aspects.empty:
 
-if pd.notna(summary_text):
-    st.write(summary_text)
+    ranked = game_aspects.sort_values(
+        'pct_positive', ascending=False
+    )
+
+    best = ranked.iloc[0]
+    worst = ranked.iloc[-1]
+
+    most_discussed = game_aspects.loc[
+        game_aspects['mentions'].idxmax()
+    ]
+
+    insights = (
+        f"{most_discussed['aspect'].capitalize()} is the most "
+        f"discussed aspect, with "
+        f"{most_discussed['mentions']:,} mentions. "
+    )
+
+    if best['pct_positive'] >= 0.7:
+        insights += (
+            f"{best['aspect'].capitalize()} receives particularly "
+            f"positive feedback, with a weighted positive sentiment "
+            f"of {best['pct_positive']:.0%}. "
+        )
+
+    if worst['pct_positive'] < 0.5:
+        insights += (
+            f"{worst['aspect'].capitalize()} receives predominantly "
+            f"negative feedback, with a weighted negative sentiment "
+            f"of {1 - worst['pct_positive']:.0%}."
+        )
+    else:
+        insights += (
+            "None of the sufficiently discussed aspects receive "
+            "predominantly negative feedback."
+        )
+
+    st.write(insights)
+
 else:
-    st.caption('No review summary available.')
+    st.caption('Not enough aspect data to generate insights.')
 
 st.divider()
 
 pros_col, cons_col = st.columns(2)
 
 with pros_col:
-    st.markdown('### 👍 Pros')
+    st.markdown('### 👍 Highlights')
     if entry['pros'].any():
         for val in entry['pros'].values[0].split(', '):
             st.markdown(f'- {val}')
     else:
         st.caption('No distinctive positive terms found.')
 with cons_col:
-    st.markdown('### 👎 Cons')
+    st.markdown('### 👎 Low-rated aspects')
     if entry['cons'].any():
         for val in entry['cons'].values[0].split(','):
             st.markdown(f'- {val}')
@@ -84,36 +131,22 @@ with cons_col:
 st.divider()
 st.subheader('Review Aspect Distribution')
 
-if ASPECT_PATH.exists():
-    aspects = pd.read_csv(ASPECT_PATH)
+if not game_aspects.empty:
 
-    # Filter aspects for the selected game
-    game_aspects = aspects[aspects['game'] == game]
+    game_aspects = game_aspects.sort_values(
+        'mentions', ascending=False
+    )
 
-    # Only include aspects with enough mentions
-    game_aspects = game_aspects[
-        game_aspects['mentions'] >= 30
+    chart_data = game_aspects.set_index('aspect')[
+        ['positive', 'negative']
     ]
 
-    if not game_aspects.empty:
+    chart_data = chart_data.rename(columns={
+        'positive': 'Positive',
+        'negative': 'Negative'
+    })
 
-        # Sort by number of mentions
-        game_aspects = game_aspects.sort_values(
-            'mentions', ascending=False
-        )
-
-        # Prepare chart data
-        chart_data = game_aspects.set_index('aspect')[
-            ['positive', 'negative']
-        ]
-
-        chart_data = chart_data.rename(columns={
-            'positive': 'Positive',
-            'negative': 'Negative'
-        })
-
-        # Display horizontal stacked bar chart
-        st.bar_chart(
+    st.bar_chart(
         chart_data,
         horizontal=True,
         stack=True,
@@ -122,16 +155,12 @@ if ASPECT_PATH.exists():
         x_label='Aspect',
         y_label='Number of mentions',
         height=max(350, len(chart_data) * 30)
-        )
+    )
 
-        st.caption(
-            'Distribution of positive and negative aspect '
-            'mentions classified by Logistic Regression.'
-        )
-
-    else:
-        st.info('Not enough aspect mentions for this game.')
+    st.caption(
+        'Distribution of positive and negative aspect '
+        'mentions classified by Logistic Regression.'
+    )
 
 else:
-    st.warning('Aspect analysis results not found.')
-
+    st.info('Not enough aspect mentions for this game.')
