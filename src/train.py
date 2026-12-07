@@ -34,3 +34,18 @@ lr = LogisticRegression(max_iter=1000, random_state=42)
 
 pipe = Pipeline([('tfidf', tfidf), ('classifier', lr)])
 
+#train logistic regression
+pipe.fit(X_train, y_train)
+
+#evaluate logistic regression
+y_pred = pipe.predict(X_test)
+
+print("Logistic Regression:")
+print(classification_report(y_test, y_pred))
+
+#evaluate VADER on the same test set
+vader_scores = df.loc[X_test.index, 'vader_score']
+vader_pred = vader_scores >= 0.05
+
+print("VADER:")
+print(classification_report(y_test, vader_pred))
