@@ -15,12 +15,16 @@ MODEL = ROOT / 'models' / 'word_model.joblib'
 RESULTS = ROOT / 'results'
 RESULTS.mkdir(parents=True, exist_ok=True)
 
-# Set to a number ( ex : 20_000) for a quick test run, None uses all reviews
+# Set to a number (e.g. 20_000) for a quick test run; None uses all reviews.
 SAMPLE_N = None
-MIN_MENTIONS = 30      # an aspect needs at least this many mentions in a game to be a pro or con
+MIN_MENTIONS = 30      # mentions an aspect needs to be a pro or con (big games)
+MIN_MENTIONS_FLOOR = 10  # small games: allow as few as this many mentions
+PRO_THRESHOLD = 0.70   # an aspect is a pro only if at least 70% of mentions are positive,
+                       # and a con only if it is below that
 TOP_K = 3              # how many pros and cons to show per game
 
-# split on sentence punctuation, line breaks, and "but"
+# Split on sentence punctuation, line breaks, and " but " (so "great story but clunky combat"
+# becomes two pieces with their own sentiment).
 SENTENCE_SPLIT = re.compile(r"[.!?;\n]+|\s+but\s+", re.IGNORECASE)
 
 df = pd.read_csv(DATA)
@@ -32,8 +36,8 @@ df['weighted_vote_score'] = df['weighted_vote_score'].fillna(0)
 model = joblib.load(MODEL)
 pos_col = list(model.classes_).index(True)   # which predict_proba column means "recommended"
 
-# find every sentence that mentions an aspect
-sentences, rows = [], []   # rows: (game, aspect, sentence index, weight)
+# ---------- 1. Find every sentence that mentions an aspect ----------
+sentences, rows = [], []   # sentences: unique texts to score; rows: (game, aspect, sentence index, weight)
 for game, review, helpful in tqdm(
     zip(df['app_name'], df['review'], df['weighted_vote_score']),
     total=len(df), desc='finding aspect sentences',
@@ -53,7 +57,7 @@ for game, review, helpful in tqdm(
 
 print(f"Aspect sentences found: {len(sentences):,}")
 
-# score sentences with the word model----------
+# ---------- 2. Score all sentences with the word model in one batch ----------
 probs = model.predict_proba(sentences)[:, pos_col]
 
 mentions = pd.DataFrame(rows, columns=['game', 'aspect', 'sent_idx', 'weight'])
@@ -61,7 +65,7 @@ mentions['positive'] = probs[mentions['sent_idx']] >= 0.5
 mentions['pos_weight'] = mentions['weight'].where(mentions['positive'], 0)
 mentions['neg_weight'] = mentions['weight'].where(~mentions['positive'], 0)
 
-# count positive vs negative for each game and aspect
+# ---------- 3. Count positive vs negative mentions per game and aspect ----------
 table = (
     mentions.groupby(['game', 'aspect'])
     .agg(mentions=('positive', 'size'),
@@ -78,8 +82,9 @@ table = table[['game', 'aspect', 'mentions', 'positive', 'negative', 'pct_positi
 table = table.sort_values(['game', 'mentions'], ascending=[True, False])
 table.to_csv(RESULTS / 'aspect_table.csv', index=False)
 
-# pick pros and cons and write a summary per game 
-# compared within the same game
+# ---------- 4. Pick pros and cons and write a summary per game ----------
+# Pros = the aspects players feel MOST positive about, cons = LEAST positive,
+# compared within the same game, among aspects with enough mentions.
 overall = df.groupby('app_name')['recommended'].agg(['mean', 'size'])
 
 
@@ -92,10 +97,14 @@ def join_words(words):
 
 summaries = []
 for game, g in table.groupby('game'):
-    eligible = g[g['mentions'] >= MIN_MENTIONS]
-    cons = eligible.sort_values(['pct_positive', 'mentions'], ascending=[True, False]).head(TOP_K)
-    pros = (eligible[(~eligible['aspect'].isin(cons['aspect'])) & (eligible['pct_positive'] >= 0.7)]
+    # small games have fewer mentions, so scale the minimum down (5% of the game's reviews)
+    min_mentions = min(MIN_MENTIONS, max(MIN_MENTIONS_FLOOR, int(0.05 * overall.loc[game, 'size'])))
+    eligible = g[g['mentions'] >= min_mentions]
+    # each aspect is either a pro (mostly positive) or a con (not), never both
+    pros = (eligible[eligible['pct_positive'] >= PRO_THRESHOLD]
             .sort_values(['lift', 'mentions'], ascending=[False, False]).head(TOP_K))
+    cons = (eligible[eligible['pct_positive'] < PRO_THRESHOLD]
+            .sort_values(['pct_positive', 'mentions'], ascending=[True, False]).head(TOP_K))
 
     pct = overall.loc[game, 'mean'] * 100
     n_reviews = int(overall.loc[game, 'size'])
@@ -104,6 +113,8 @@ for game, g in table.groupby('game'):
         text += f" Players praise the {join_words(pros['aspect'])}."
     if len(cons):
         text += f" Common complaints include {join_words(cons['aspect'])}."
+    elif len(eligible):
+        text += " No major complaints found."
     if not len(eligible):
         text += " Not enough reviews to identify pros and cons."
 
